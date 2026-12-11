@@ -21,6 +21,16 @@ export interface Task {
   memo?: string;
 }
 
+/** 첨가제 도징 기록 — 같은 날 여러 제품을 넣으면 제품마다 한 건씩 저장한다. */
+export interface DosingLog {
+  id: string;
+  date: string;
+  product: string;
+  amount: number;
+  unit: string;
+  memo?: string;
+}
+
 export interface TankPosition {
   x: string;
   y: string;
@@ -53,6 +63,7 @@ export interface Tank {
   tasks: Task[];
   livestock: Livestock[];
   equipment: Equipment[];
+  dosingLogs: DosingLog[];
 }
 
 /** activeTank 필드를 최상위에 펼친 스냅샷 — 저장 포맷(구버전 앱 롤백 호환)용 */

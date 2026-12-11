@@ -2,6 +2,7 @@
 // 이 모듈은 데이터 유실 방지의 핵심 방어선이다. 동작 변경 시 반드시
 // __tests__/migrate.test.ts 의 운영 데이터 픽스처를 함께 검증할 것.
 import { aquariumBackgrounds, aquariumTypes, todayIso } from "./constants";
+import { normalizeDosingLogs } from "./dosing";
 import type { AquariumTypeId, PersistedState, Tank, TankSnapshot } from "./types";
 
 export function cloneData<T>(value: T): T {
@@ -34,7 +35,8 @@ export function createTank(type: AquariumTypeId = "saltwater", name = "", id = "
     waterLogs: [],
     tasks: [],
     livestock: [],
-    equipment: []
+    equipment: [],
+    dosingLogs: []
   };
 }
 
@@ -55,7 +57,9 @@ export function normalizeTank(tank: any, fallbackType: AquariumTypeId = "saltwat
     waterLogs: Array.isArray(tank?.waterLogs) ? tank.waterLogs : [],
     tasks: Array.isArray(tank?.tasks) ? tank.tasks : [],
     livestock: Array.isArray(tank?.livestock) ? tank.livestock.map(normalizeLivestockAsset) : [],
-    equipment: Array.isArray(tank?.equipment) ? tank.equipment : []
+    equipment: Array.isArray(tank?.equipment) ? tank.equipment : [],
+    // 도징 기록은 tanks[]에만 둔다 (최상위 미러에는 넣지 않음 — 구버전 앱은 이 필드를 모른다)
+    dosingLogs: normalizeDosingLogs(tank?.dosingLogs)
   };
 }
 
@@ -103,7 +107,8 @@ export function migrateState(data: any): PersistedState {
     waterLogs: data.waterLogs,
     tasks: data.tasks,
     livestock: data.livestock,
-    equipment: data.equipment
+    equipment: data.equipment,
+    dosingLogs: data.dosingLogs
   });
   return {
     activeTankId: legacyTank.id,

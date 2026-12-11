@@ -76,10 +76,37 @@ MCP 클라이언트 설정 예시:
 - `reeflog_list_tanks`: 어항 목록 조회
 - `reeflog_get_tank`: 특정 어항 상세 조회
 - `reeflog_list_water_logs`: 수질 로그 조회
-- `reeflog_add_water_log`: 수질 로그 추가 또는 같은 날짜 갱신
+- `reeflog_add_water_log`: 수질 로그 추가. 같은 날짜 로그가 있으면 보낸 항목만 갱신하고 나머지 값은 유지
 - `reeflog_list_livestock`: 생물 목록 조회
 - `reeflog_list_tasks`: 관리 일정 조회
 - `reeflog_add_task`: 관리 일정 추가
+- `reeflog_list_dosing_logs`: 도징 기록 조회 (최신순, `from`/`to`/`product`로 필터)
+- `reeflog_add_dosing_log`: 도징 기록 추가 (`date` 생략 시 오늘)
+- `reeflog_delete_dosing_log`: 도징 기록 삭제 (`id`)
+
+### 도징 기록 예시
+
+한 제품:
+
+```json
+{ "date": "2026-12-11", "product": "마린포스", "amount": 1.5, "unit": "ml" }
+```
+
+같은 날 여러 제품:
+
+```json
+{
+  "date": "2026-12-11",
+  "items": [
+    { "product": "마린포스", "amount": 1.5 },
+    { "product": "마린니트로", "amount": 3 },
+    { "product": "박터 오리진", "amount": 2, "unit": "방울" }
+  ]
+}
+```
+
+`unit`을 생략하면 기본 제품(마린포스·마린니트로·마이크로박터 클린은 ml, 박터 오리진·시아노 파이터는 방울)은 그 단위를, 나머지는 ml를 씁니다.
+도징 기록은 `tanks[].dosingLogs`에 `{ id, date, product, amount, unit, memo? }` 형태로 저장됩니다.
 
 ## 저장소 선택
 

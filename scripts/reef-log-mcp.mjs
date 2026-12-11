@@ -50,7 +50,8 @@ function normalizeState(value) {
     waterLogs: Array.isArray(value?.waterLogs) ? value.waterLogs : [],
     tasks: Array.isArray(value?.tasks) ? value.tasks : [],
     livestock: Array.isArray(value?.livestock) ? value.livestock : [],
-    equipment: Array.isArray(value?.equipment) ? value.equipment : []
+    equipment: Array.isArray(value?.equipment) ? value.equipment : [],
+    dosingLogs: []
   };
   const tanks = Array.isArray(value?.tanks) && value.tanks.length ? value.tanks : [baseTank];
   const activeTankId = value?.activeTankId || tanks[0]?.id || baseTank.id;
@@ -83,6 +84,77 @@ function mirrorActiveTank(state) {
     livestock: activeTank.livestock || [],
     equipment: activeTank.equipment || []
   };
+}
+
+// 도징 기록 헬퍼 — src/lib/domain/dosing.ts 와 같은 규칙 (이 스크립트는 TS 모듈을 import하지 않는다)
+const DOSING_DEFAULT_UNITS = {
+  "마린포스": "ml",
+  "마린니트로": "ml",
+  "박터 오리진": "방울",
+  "시아노 파이터": "방울",
+  "마이크로박터 클린": "ml"
+};
+
+function isIsoDate(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function seoulToday() {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: process.env.REEFLOG_TIMEZONE || "Asia/Seoul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date());
+  } catch {
+    return todayIso();
+  }
+}
+
+function createDosingId() {
+  return `dose-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizeDosingLogs(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(item => item && typeof item === "object" && !Array.isArray(item))
+    .map(item => {
+      const amount = Number(item.amount);
+      const log = {
+        id: typeof item.id === "string" && item.id ? item.id : createDosingId(),
+        date: String(item.date || ""),
+        product: String(item.product ?? "").trim(),
+        amount: Number.isFinite(amount) ? amount : 0,
+        unit: String(item.unit || "ml")
+      };
+      if (item.memo !== undefined && item.memo !== null && String(item.memo).trim()) log.memo = String(item.memo).trim();
+      return log;
+    });
+}
+
+function buildDosingLog(date, input) {
+  const product = String(input?.product ?? "").trim();
+  const amount = Number(input?.amount);
+  if (!product || !Number.isFinite(amount) || amount <= 0) return null;
+  const log = {
+    id: createDosingId(),
+    date,
+    product,
+    amount,
+    unit: String(input?.unit || "").trim() || DOSING_DEFAULT_UNITS[product] || "ml"
+  };
+  const memo = String(input?.memo ?? "").trim();
+  if (memo) log.memo = memo;
+  return log;
+}
+
+function sortedDosingLogs(logs) {
+  return logs
+    .map((log, index) => ({ log, index }))
+    .sort((a, b) => String(b.log.date || "").localeCompare(String(a.log.date || "")) || a.index - b.index)
+    .map(item => item.log);
 }
 
 function getTank(state, tankId) {
@@ -207,7 +279,7 @@ const tools = [
   },
   {
     name: "reeflog_add_water_log",
-    description: "수질 로그를 추가하거나 같은 날짜 로그를 갱신합니다.",
+    description: "수질 로그를 추가합니다. 같은 날짜 로그가 있으면 보낸 항목만 갱신하고 나머지 값은 유지합니다.",
     inputSchema: {
       type: "object",
       required: ["date"],
@@ -259,6 +331,61 @@ const tools = [
         memo: { type: "string" }
       }
     }
+  },
+  {
+    name: "reeflog_list_dosing_logs",
+    description: "첨가제 도징 기록을 최신순으로 조회합니다. from/to(YYYY-MM-DD)로 기간을, product로 제품을 좁힐 수 있습니다.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tankId: { type: "string" },
+        limit: { type: "number" },
+        from: { type: "string", description: "YYYY-MM-DD (포함)" },
+        to: { type: "string", description: "YYYY-MM-DD (포함)" },
+        product: { type: "string", description: "제품명 일부" }
+      }
+    }
+  },
+  {
+    name: "reeflog_add_dosing_log",
+    description:
+      "첨가제 도징 기록을 추가합니다. 한 제품은 product/amount/unit으로, 같은 날 여러 제품은 items 배열로 보냅니다. date를 생략하면 오늘(서울 기준)입니다.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tankId: { type: "string" },
+        date: { type: "string", description: "YYYY-MM-DD" },
+        product: { type: "string", description: "제품명 (예: 마린포스)" },
+        amount: { type: "number" },
+        unit: { type: "string", description: "ml, 방울, g 등. 생략하면 제품 기본 단위" },
+        memo: { type: "string" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["product", "amount"],
+            properties: {
+              product: { type: "string" },
+              amount: { type: "number" },
+              unit: { type: "string" },
+              memo: { type: "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    name: "reeflog_delete_dosing_log",
+    description: "도징 기록 한 건을 id로 삭제합니다.",
+    inputSchema: {
+      type: "object",
+      required: ["id"],
+      properties: {
+        tankId: { type: "string" },
+        id: { type: "string" }
+      }
+    }
   }
 ];
 
@@ -273,7 +400,8 @@ async function callTool(name, args = {}) {
       active: tank.id === state.activeTankId,
       waterLogCount: tank.waterLogs?.length || 0,
       livestockCount: tank.livestock?.length || 0,
-      taskCount: tank.tasks?.length || 0
+      taskCount: tank.tasks?.length || 0,
+      dosingLogCount: tank.dosingLogs?.length || 0
     })));
   }
   if (name === "reeflog_get_tank") {
@@ -291,12 +419,19 @@ async function callTool(name, args = {}) {
   if (name === "reeflog_add_water_log") {
     if (!args.date) throw new Error("date is required.");
     const metricKeys = ["temp", "salinity", "kh", "no3", "no2", "nh3", "po4"];
-    const log = { date: String(args.date) };
+    const date = String(args.date);
+    const values = {};
     for (const key of metricKeys) {
-      if (args[key] !== undefined && args[key] !== null && args[key] !== "") log[key] = Number(args[key]);
+      if (args[key] === undefined || args[key] === null || args[key] === "") continue;
+      const number = Number(args[key]);
+      if (Number.isFinite(number)) values[key] = number;
     }
+    // 같은 날짜 로그가 있으면 보낸 항목만 덮어쓰고 나머지 값은 유지한다.
+    let log = { date };
     const nextState = updateTank(state, args.tankId, tank => {
-      const logs = (tank.waterLogs || []).filter(item => item.date !== log.date);
+      const existing = (tank.waterLogs || []).find(item => item.date === date);
+      log = { ...existing, ...values, date };
+      const logs = (tank.waterLogs || []).filter(item => item.date !== date);
       return { ...tank, waterLogs: [...logs, log].sort((a, b) => String(a.date).localeCompare(String(b.date))) };
     });
     await writeState(nextState);
@@ -325,6 +460,52 @@ async function callTool(name, args = {}) {
     const nextState = updateTank(state, args.tankId, tank => ({ ...tank, tasks: [...(tank.tasks || []), task] }));
     await writeState(nextState);
     return textResult({ ok: true, task });
+  }
+  if (name === "reeflog_list_dosing_logs") {
+    const tank = getTank(state, args.tankId);
+    if (!tank) throw new Error("Tank not found.");
+    const limit = Number.isFinite(Number(args.limit)) ? Number(args.limit) : 30;
+    const from = isIsoDate(args.from) ? args.from : "";
+    const to = isIsoDate(args.to) ? args.to : "";
+    const product = typeof args.product === "string" ? args.product.trim() : "";
+    const logs = sortedDosingLogs(normalizeDosingLogs(tank.dosingLogs))
+      .filter(log => (!from || log.date >= from) && (!to || log.date <= to))
+      .filter(log => !product || log.product.includes(product))
+      .slice(0, limit);
+    return textResult(logs);
+  }
+  if (name === "reeflog_add_dosing_log") {
+    const date = args.date === undefined || args.date === "" ? seoulToday() : args.date;
+    if (!isIsoDate(date)) throw new Error("date must be YYYY-MM-DD.");
+    const inputs = Array.isArray(args.items) && args.items.length
+      ? args.items
+      : args.product !== undefined || args.amount !== undefined ? [args] : [];
+    if (!inputs.length) throw new Error("product and amount (or items) are required.");
+    const logs = inputs.map(input => buildDosingLog(date, input));
+    const invalidIndex = logs.findIndex(log => !log);
+    if (invalidIndex >= 0) {
+      throw new Error(`Invalid dosing item at ${invalidIndex}: product is required and amount must be a positive number.`);
+    }
+    const nextState = updateTank(state, args.tankId, tank => ({
+      ...tank,
+      dosingLogs: [...normalizeDosingLogs(tank.dosingLogs), ...logs]
+    }));
+    await writeState(nextState);
+    return textResult({ ok: true, logs });
+  }
+  if (name === "reeflog_delete_dosing_log") {
+    const id = typeof args.id === "string" ? args.id : "";
+    if (!id) throw new Error("id is required.");
+    const tank = getTank(state, args.tankId);
+    if (!tank) throw new Error("Tank not found.");
+    const deleted = (tank.dosingLogs || []).find(log => log?.id === id);
+    if (!deleted) throw new Error(`Dosing log not found: ${id}`);
+    const nextState = updateTank(state, args.tankId, current => ({
+      ...current,
+      dosingLogs: normalizeDosingLogs(current.dosingLogs).filter(log => log.id !== id)
+    }));
+    await writeState(nextState);
+    return textResult({ ok: true, deleted });
   }
   throw new Error(`Unknown tool: ${name}`);
 }
@@ -372,6 +553,12 @@ async function handle(message) {
   }
 }
 
+// 요청을 한 번에 하나씩 처리한다 — 동시에 처리하면 둘 다 같은 상태를 읽고 써서 앞의 저장이 사라진다.
+let queue = Promise.resolve();
+function enqueue(message) {
+  queue = queue.then(() => handle(message)).catch(() => {});
+}
+
 let buffer = Buffer.alloc(0);
 
 function readMessages() {
@@ -389,7 +576,7 @@ function readMessages() {
       if (buffer.length < start + length) return;
       const body = buffer.slice(start, start + length).toString("utf8");
       buffer = buffer.slice(start + length);
-      void handle(JSON.parse(body));
+      enqueue(JSON.parse(body));
       continue;
     }
 
@@ -397,7 +584,7 @@ function readMessages() {
     if (newline < 0) return;
     const line = buffer.slice(0, newline).toString("utf8").trim();
     buffer = buffer.slice(newline + 1);
-    if (line) void handle(JSON.parse(line));
+    if (line) enqueue(JSON.parse(line));
   }
 }
 

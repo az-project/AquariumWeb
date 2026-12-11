@@ -149,7 +149,7 @@ export function DashboardView({ tank, active, onOpenModal }: DashboardViewProps)
             기록 추가
           </button>
         </div>
-        <WaterChart waterLogs={tank.waterLogs} aquariumType={type} visible={active} />
+        <WaterChart waterLogs={tank.waterLogs} dosingLogs={tank.dosingLogs} aquariumType={type} visible={active} />
       </section>
     </section>
   );
