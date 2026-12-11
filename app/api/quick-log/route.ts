@@ -3,7 +3,9 @@
 import crypto from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { bearerTokenFromRequest } from "@/lib/auth/oauth";
-import { mergeWaterLogValues } from "@/lib/mcp/reef-log";
+import { describeDosing, type DosingInput } from "@/lib/domain/dosing";
+import type { DosingLog, WaterLog } from "@/lib/domain/types";
+import { addDosingLogValues, mergeWaterLogValues } from "@/lib/mcp/reef-log";
 import {
   describeValues,
   FIELD_LABELS,
@@ -45,6 +47,19 @@ function numericFields(body: Record<string, unknown>): ParsedQuickLog["values"] 
   return values;
 }
 
+// JSON으로 직접 보낼 때: { "dosing": [{ "product": "마린포스", "amount": 1.5, "unit": "ml" }] }
+function dosingFromBody(body: Record<string, unknown>): DosingInput[] {
+  if (!Array.isArray(body.dosing)) return [];
+  return body.dosing
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
+    .map(item => ({
+      product: String(item.product ?? ""),
+      amount: Number(item.amount),
+      unit: item.unit === undefined || item.unit === null ? undefined : String(item.unit)
+    }))
+    .filter(item => item.product.trim() && Number.isFinite(item.amount) && item.amount > 0);
+}
+
 export async function POST(request: NextRequest) {
   const expected = cleanToken(process.env.REEFLOG_SHORTCUT_TOKEN || "");
   if (!expected) {
@@ -79,22 +94,39 @@ export async function POST(request: NextRequest) {
   const text = typeof body.text === "string" ? body.text : "";
   const parsed = text ? parseQuickLogText(text, today) : { values: {} };
   const values = { ...parsed.values, ...numericFields(body) };
+  const dosing: DosingInput[] = [...(parsed.dosing || []), ...dosingFromBody(body)];
   const bodyDate = typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : undefined;
   const date = bodyDate || parsed.date || today;
+  const hasValues = Object.keys(values).length > 0;
 
-  if (!Object.keys(values).length) {
+  if (!hasValues && !dosing.length) {
     return reply(400, {
       ok: false,
-      message: text ? `"${text}"에서 수치를 찾지 못했어요. 예: 인산염 0.01 질산염 3` : "저장할 수치가 없어요."
+      message: text
+        ? `"${text}"에서 수치를 찾지 못했어요. 예: 인산염 0.01 질산염 3, 도징은 포스 1.5 니트로 3`
+        : "저장할 수치가 없어요."
     });
   }
 
   try {
     const tankId = typeof body.tankId === "string" ? body.tankId : undefined;
-    const log = await mergeWaterLogValues(date, values, tankId);
+    let log: WaterLog | undefined;
+    let dosingLogs: DosingLog[] = [];
+    if (hasValues) log = await mergeWaterLogValues(date, values, tankId);
+    if (dosing.length) dosingLogs = await addDosingLogValues(date, dosing, tankId);
     const dayLabel = date === today ? "오늘" : date;
     const heard = text ? ` (들은 말: "${text}")` : "";
-    return reply(200, { ok: true, message: `${dayLabel} ${describeValues(values)} 저장했어요.${heard}`, date, values, log });
+    const saved = hasValues ? `${describeValues(values)} 저장` : "";
+    const dosed = dosingLogs.length ? `${describeDosing(dosingLogs)} 도징 기록` : "";
+    const summary = saved && dosed ? `${saved}하고, ${dosed}했어요.` : `${saved || dosed}했어요.`;
+    return reply(200, {
+      ok: true,
+      message: `${dayLabel} ${summary}${heard}`,
+      date,
+      values,
+      log,
+      ...(dosingLogs.length ? { dosing: dosingLogs } : {})
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Save failed";
     return reply(500, { ok: false, message: `저장에 실패했어요. ${message}` });

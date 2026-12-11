@@ -3,6 +3,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionUsername } from "@/lib/auth/session";
 import { getStateStore, StateParseError, StateValidationError } from "@/lib/storage";
+import { preserveMissingDosingLogs } from "@/lib/storage/preserve";
 
 const noStore = { "Cache-Control": "no-store" };
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -42,7 +43,10 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
-    await getStateStore().write(state);
+    const store = getStateStore();
+    // 구버전 앱이 보낸 상태에는 도징 기록 필드가 없다 — 저장돼 있던 기록을 지우지 않게 이어 붙인다.
+    const stored = await store.read().catch(() => null);
+    await store.write(preserveMissingDosingLogs(state, stored));
     return NextResponse.json({ ok: true }, { headers: noStore });
   } catch (error) {
     if (error instanceof StateValidationError) {

@@ -3619,3 +3619,126 @@ th {
     font-size: 10px;
   }
 }
+
+/* 도징 기록 — 수질 뷰 */
+.dosing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -6px;
+}
+
+.dosing-chip {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(29, 55, 63, .14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .86);
+  color: var(--deep);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color .16s ease, background .16s ease, color .16s ease;
+}
+
+.dosing-chip:hover {
+  border-color: rgba(21, 159, 183, .42);
+}
+
+.dosing-chip.active {
+  border-color: transparent;
+  background: linear-gradient(135deg, #0f3330 0%, #159fb7 70%, #20bfa0 100%);
+  color: white;
+}
+
+.dosing-error {
+  margin: 0;
+  color: #b4483f;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dosing-days {
+  display: grid;
+  gap: 10px;
+}
+
+.dosing-day {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: #fbfefe;
+  box-shadow: 0 6px 18px rgba(13, 35, 42, .04);
+}
+
+.dosing-day-date {
+  display: block;
+  margin-bottom: 6px;
+  color: #5e737a;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dosing-entries {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dosing-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dosing-entry-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.dosing-entry-main:hover,
+.dosing-entry.is-editing .dosing-entry-main {
+  border-color: rgba(21, 159, 183, .32);
+  background: rgba(21, 159, 183, .06);
+}
+
+.dosing-entry-product {
+  font-weight: 600;
+}
+
+.dosing-entry-amount {
+  color: #0d7667;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dosing-entry-memo {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dosing-more {
+  margin-top: 12px;
+}
+
+.chart-legend-item.dosing i {
+  border-radius: 999px;
+}
+
+/* 툴팁에 긴 제품명(박터 오리진 등)이 글자 중간에서 끊기지 않게 */
+.chart-tooltip-row strong {
+  word-break: keep-all;
+}
