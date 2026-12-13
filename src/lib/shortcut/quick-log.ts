@@ -1,11 +1,21 @@
 // 시리 단축어 받아쓰기 문장("오늘 인산염 0.01 질산염 3.0")을 수질 로그 값으로 변환한다.
+// "포스 1.5 니트로 3"처럼 첨가제 이름이 나오면 도징 기록으로 함께 뽑는다.
+import { DOSING_PRODUCTS } from "@/lib/domain/dosing";
 import type { WaterLog } from "@/lib/domain/types";
 
 export type WaterLogField = "temp" | "salinity" | "kh" | "ph" | "gh" | "no3" | "no2" | "nh3" | "po4";
 
+export interface ParsedDosing {
+  product: string;
+  amount: number;
+  unit: string;
+}
+
 export interface ParsedQuickLog {
   date?: string;
   values: Partial<Record<WaterLogField, number>>;
+  /** 도징 문장이 있을 때만 들어간다 */
+  dosing?: ParsedDosing[];
 }
 
 export const FIELD_LABELS: Record<WaterLogField, string> = {
@@ -45,9 +55,15 @@ const KEYWORD_TO_FIELD = new Map<string, WaterLogField>(
   Object.entries(FIELD_KEYWORDS).flatMap(([field, words]) => words.map(word => [word, field as WaterLogField] as const))
 );
 
-// 긴 키워드를 먼저 시도해야 "아질산"이 "질산"으로, "총경도"가 다른 키워드로 잘못 잡히지 않는다.
+// 첨가제 별칭 → 제품 (예: "포스" → 마린포스). 수질 키워드와 겹치는 별칭은 두지 않는다.
+const DOSING_ALIAS_TO_PRODUCT = new Map<string, { product: string; unit: string }>(
+  DOSING_PRODUCTS.flatMap(preset => preset.aliases.map(alias => [alias.toLowerCase(), { product: preset.name, unit: preset.unit }] as const))
+);
+
+// 긴 키워드를 먼저 시도해야 "아질산"이 "질산"으로, "총경도"가 다른 키워드로,
+// "마이크로박터"가 "박터"(박터 오리진)로 잘못 잡히지 않는다.
 const KEYWORD_PATTERN = new RegExp(
-  [...KEYWORD_TO_FIELD.keys()]
+  [...KEYWORD_TO_FIELD.keys(), ...DOSING_ALIAS_TO_PRODUCT.keys()]
     .sort((a, b) => b.length - a.length)
     // 받아쓰기가 "인 산염", "질산 염"처럼 키워드 중간에 공백을 넣는 경우도 잡는다.
     .map(word => [...word].map(char => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*"))
@@ -132,16 +148,50 @@ export function parseQuickLogText(text: string, today: string): ParsedQuickLog {
   const withoutDates = explicitDate ? normalized.replace(explicitDate[0], " ") : normalized;
 
   const matches = [...withoutDates.matchAll(KEYWORD_PATTERN)];
+  const dosing: ParsedDosing[] = [];
   matches.forEach((match, index) => {
-    const field = KEYWORD_TO_FIELD.get(match[0].replace(/\s+/g, ""));
-    if (!field) return;
+    const keyword = match[0].replace(/\s+/g, "");
     const start = (match.index ?? 0) + match[0].length;
     const end = matches[index + 1]?.index ?? withoutDates.length;
-    const value = parseSegmentValue(withoutDates.slice(start, end));
+    const segment = withoutDates.slice(start, end);
+
+    const product = DOSING_ALIAS_TO_PRODUCT.get(keyword);
+    if (product) {
+      const amount = parseDosingAmount(segment);
+      if (amount !== undefined && Number.isFinite(amount) && amount > 0) {
+        dosing.push({ product: product.product, amount, unit: parseDosingUnit(segment, product.unit) });
+      }
+      return;
+    }
+
+    const field = KEYWORD_TO_FIELD.get(keyword);
+    if (!field) return;
+    const value = parseSegmentValue(segment);
     if (value !== undefined && Number.isFinite(value)) result.values[field] = value;
   });
 
+  if (dosing.length) result.dosing = dosing;
   return result;
+}
+
+// "두 방울", "세 방울"처럼 고유어 수사로 말한 양
+const NATIVE_COUNTS: Array<[string, number]> = [
+  ["하나", 1], ["한", 1], ["둘", 2], ["두", 2], ["셋", 3], ["세", 3], ["석", 3], ["넷", 4], ["네", 4], ["넉", 4],
+  ["다섯", 5], ["여섯", 6], ["일곱", 7], ["여덟", 8], ["아홉", 9], ["열", 10]
+];
+
+function parseDosingAmount(segment: string): number | undefined {
+  const value = parseSegmentValue(segment);
+  if (value !== undefined) return value;
+  const native = /^[\s:=은는이가을를]*(하나|한|둘|두|셋|세|석|넷|네|넉|다섯|여섯|일곱|여덟|아홉|열)(?=\s|방울|$)/.exec(segment);
+  return native ? NATIVE_COUNTS.find(([word]) => word === native[1])?.[1] : undefined;
+}
+
+function parseDosingUnit(segment: string, fallback: string): string {
+  if (/방울/.test(segment)) return "방울";
+  if (/(ml|밀리|미리|씨씨|cc)/.test(segment)) return "ml";
+  if (/(그램|\d\s*g\b)/.test(segment)) return "g";
+  return fallback;
 }
 
 export function mergeWaterLog(logs: WaterLog[], date: string, values: Partial<Omit<WaterLog, "date">>): { logs: WaterLog[]; log: WaterLog } {

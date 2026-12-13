@@ -5,7 +5,11 @@
 // 바닐라 동작을 그대로 유지한다 (recharts 등 라이브러리 미사용).
 import { useCallback, useEffect, useRef } from "react";
 import { currentWaterMetrics, formatNumber, hasNumber, sortedLogs } from "@/lib/domain/derive";
-import type { AquariumTypeId, WaterLog, WaterMetric } from "@/lib/domain/types";
+import { dosingMarkerPositions, formatDosingAmount } from "@/lib/domain/dosing";
+import type { AquariumTypeId, DosingLog, WaterLog, WaterMetric } from "@/lib/domain/types";
+
+const DOSING_COLOR = "#58707a";
+const NO_DOSING: DosingLog[] = [];
 
 interface ChartPoint {
   x: number;
@@ -21,6 +25,7 @@ interface WaterChartProps {
   waterLogs: WaterLog[];
   aquariumType: AquariumTypeId;
   visible: boolean;
+  dosingLogs?: DosingLog[];
 }
 
 function resizeChartCanvas(canvas: HTMLCanvasElement) {
@@ -87,7 +92,51 @@ function plotSeries(
   chartPoints.push(...points);
 }
 
-export function WaterChart({ waterLogs, aquariumType, visible }: WaterChartProps) {
+/** 도징한 날: 그래프 위쪽에 점, 아래로 점선. 툴팁용 포인트는 제품마다 하나씩 추가한다. */
+function drawDosingMarkers(
+  ctx: CanvasRenderingContext2D,
+  logs: WaterLog[],
+  dosingLogs: DosingLog[],
+  plotArea: { left: number; right: number; top: number; bottom: number },
+  isCompact: boolean,
+  chartPoints: ChartPoint[]
+) {
+  if (!dosingLogs.length || !logs.length) return;
+  const xStep = logs.length > 1 ? (plotArea.right - plotArea.left) / (logs.length - 1) : 0;
+  const xs = logs.map((_, index) => plotArea.left + xStep * index);
+  const markers = dosingMarkerPositions(logs.map(log => log.date), xs, dosingLogs);
+  const markerY = plotArea.top - (isCompact ? 12 : 16);
+  markers.forEach(marker => {
+    ctx.save();
+    ctx.strokeStyle = "rgba(88, 112, 122, .38)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(marker.x, markerY + 6);
+    ctx.lineTo(marker.x, plotArea.bottom);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = DOSING_COLOR;
+    ctx.beginPath();
+    ctx.arc(marker.x, markerY, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    marker.items.forEach(item => {
+      chartPoints.push({
+        x: marker.x,
+        y: markerY,
+        value: item.amount,
+        date: `${marker.date} 도징`,
+        label: item.product || "제품 미정",
+        color: DOSING_COLOR,
+        formatted: formatDosingAmount(item)
+      });
+    });
+  });
+}
+
+export function WaterChart({ waterLogs, aquariumType, visible, dosingLogs = NO_DOSING }: WaterChartProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const chartPointsRef = useRef<ChartPoint[]>([]);
@@ -137,6 +186,8 @@ export function WaterChart({ waterLogs, aquariumType, visible }: WaterChartProps
       return;
     }
 
+    // 점선이 수질 선 아래에 깔리도록 도징 표시를 먼저 그린다
+    drawDosingMarkers(ctx, logs, dosingLogs, plotArea, isCompact, chartPointsRef.current);
     series.forEach(item => plotSeries(ctx, logs, item, plotArea, chartPointsRef.current));
 
     ctx.fillStyle = "#8aa09d";
@@ -145,7 +196,7 @@ export function WaterChart({ waterLogs, aquariumType, visible }: WaterChartProps
     ctx.fillText(logs[0]?.date || "시작", plotArea.left, height - 24);
     ctx.textAlign = "right";
     ctx.fillText(logs[logs.length - 1]?.date || "최근", plotArea.right, height - 24);
-  }, [waterLogs, series]);
+  }, [waterLogs, series, dosingLogs]);
 
   const hideTooltip = useCallback(() => {
     if (tooltipRef.current) tooltipRef.current.hidden = true;
@@ -243,6 +294,12 @@ export function WaterChart({ waterLogs, aquariumType, visible }: WaterChartProps
             {item.label}
           </span>
         ))}
+        {dosingLogs.length ? (
+          <span className="chart-legend-item dosing">
+            <i style={{ background: DOSING_COLOR }} />
+            도징
+          </span>
+        ) : null}
       </div>
       <canvas
         id="waterChart"

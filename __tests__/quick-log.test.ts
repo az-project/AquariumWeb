@@ -53,6 +53,42 @@ describe("parseQuickLogText", () => {
   });
 });
 
+describe("parseQuickLogText — 도징", () => {
+  it("첨가제 이름과 양을 도징으로 뽑는다", () => {
+    expect(parseQuickLogText("포스 1.5 니트로 3", TODAY)).toEqual({
+      values: {},
+      dosing: [
+        { product: "마린포스", amount: 1.5, unit: "ml" },
+        { product: "마린니트로", amount: 3, unit: "ml" }
+      ]
+    });
+  });
+
+  it("수치와 도징을 한 문장에서 같이 뽑는다", () => {
+    expect(parseQuickLogText("오늘 인산염 0.05 질산염 12.4 마린포스 1.5", TODAY)).toEqual({
+      date: TODAY,
+      values: { po4: 0.05, no3: 12.4 },
+      dosing: [{ product: "마린포스", amount: 1.5, unit: "ml" }]
+    });
+  });
+
+  it("방울 단위와 고유어 수사를 처리한다", () => {
+    expect(parseQuickLogText("박터 오리진 두 방울 시아노 2방울", TODAY).dosing).toEqual([
+      { product: "박터 오리진", amount: 2, unit: "방울" },
+      { product: "시아노 파이터", amount: 2, unit: "방울" }
+    ]);
+  });
+
+  it("마이크로박터를 박터 오리진으로 오인하지 않는다", () => {
+    expect(parseQuickLogText("마이크로박터 7", TODAY).dosing).toEqual([{ product: "마이크로박터 클린", amount: 7, unit: "ml" }]);
+    expect(parseQuickLogText("마박 클린 5미리", TODAY).dosing).toEqual([{ product: "마이크로박터 클린", amount: 5, unit: "ml" }]);
+  });
+
+  it("한글로 읽은 소수와 양이 없는 이름을 처리한다", () => {
+    expect(parseQuickLogText("포스 일점오 니트로", TODAY).dosing).toEqual([{ product: "마린포스", amount: 1.5, unit: "ml" }]);
+  });
+});
+
 describe("mergeWaterLog", () => {
   it("같은 날짜의 다른 항목을 유지한다", () => {
     const { log } = mergeWaterLog([{ date: TODAY, temp: 25, po4: 0.1 }], TODAY, { po4: 0.01, no3: 3 });
@@ -121,5 +157,34 @@ describe("POST /api/quick-log", () => {
     const response = await call({ text: "안녕" });
     expect(response.status).toBe(400);
     expect((await response.json()).message).toContain("수치를 찾지 못했어요");
+  });
+
+  it("도징만 말하면 도징 기록으로 저장하고 수질 기록은 건드리지 않는다", async () => {
+    const response = await call({ text: "포스 1.5 니트로 3", date: "2026-01-01" });
+    const json = await response.json();
+    expect(response.status).toBe(200);
+    expect(json.message).toBe('2026-01-01 마린포스 1.5ml, 마린니트로 3ml 도징 기록했어요. (들은 말: "포스 1.5 니트로 3")');
+    const state = JSON.parse(fs.readFileSync(path.join(tmpDir, "state.json"), "utf8"));
+    expect(state.tanks[0].waterLogs).toEqual([{ date: "2026-01-01", temp: 25, po4: 0.1 }]);
+    expect(state.tanks[0].dosingLogs.map((log: { product: string; amount: number }) => [log.product, log.amount])).toEqual([
+      ["마린포스", 1.5],
+      ["마린니트로", 3]
+    ]);
+  });
+
+  it("수치와 도징을 함께 저장한다", async () => {
+    const response = await call({ text: "인산염 0.05 포스 1.5", date: "2026-01-01" });
+    const json = await response.json();
+    expect(json.message).toBe('2026-01-01 인산염 0.05 저장하고, 마린포스 1.5ml 도징 기록했어요. (들은 말: "인산염 0.05 포스 1.5")');
+    const state = JSON.parse(fs.readFileSync(path.join(tmpDir, "state.json"), "utf8"));
+    expect(state.tanks[0].waterLogs).toEqual([{ date: "2026-01-01", temp: 25, po4: 0.05 }]);
+    expect(state.tanks[0].dosingLogs).toHaveLength(1);
+  });
+
+  it("JSON dosing 배열도 받는다", async () => {
+    const response = await call({ dosing: [{ product: "박터 오리진", amount: 2 }], date: "2026-01-02" });
+    expect(response.status).toBe(200);
+    const state = JSON.parse(fs.readFileSync(path.join(tmpDir, "state.json"), "utf8"));
+    expect(state.tanks[0].dosingLogs[0]).toMatchObject({ date: "2026-01-02", product: "박터 오리진", amount: 2, unit: "방울" });
   });
 });

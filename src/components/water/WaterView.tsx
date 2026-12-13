@@ -19,6 +19,7 @@ import type { Tank, WaterLog } from "@/lib/domain/types";
 import { useAppStore } from "@/lib/state/store";
 import { TaskListItems } from "@/components/dashboard/TaskListItems";
 import { PlusIcon, RefreshIcon, TrashIcon } from "@/components/ui/ActionIcons";
+import { DosingPanel } from "./DosingPanel";
 
 interface WaterViewProps {
   tank: Tank;
@@ -121,6 +122,7 @@ export function WaterView({ tank, active, onOpenTaskModal }: WaterViewProps) {
           </div>
         </section>
       </div>
+      <DosingPanel key={tank.id} tank={tank} />
       <section className="panel table-panel">
         <div className="panel-heading">
           <h2>수질 로그</h2>

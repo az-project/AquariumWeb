@@ -5,6 +5,7 @@ import { aquariumTypes, todayIso } from "@/lib/domain/constants";
 import { cloneData, createTank, migrateState, serializeState } from "@/lib/domain/migrate";
 import type {
   AquariumTypeId,
+  DosingLog,
   Equipment,
   Livestock,
   PersistedState,
@@ -46,6 +47,9 @@ interface AppStore {
   updateActiveTank: (updater: (tank: Tank) => Tank) => void;
   upsertWaterLog: (index: number | null, log: WaterLog) => void;
   deleteWaterLog: (index: number) => void;
+  /** 같은 id가 있으면 교체, 없으면 추가 */
+  upsertDosingLog: (log: DosingLog) => void;
+  deleteDosingLog: (id: string) => void;
   upsertLivestock: (index: number | null, item: Livestock) => void;
   deleteLivestock: (index: number) => void;
   setLivestockPosition: (index: number, position: TankPosition) => void;
@@ -222,6 +226,21 @@ export const useAppStore = create<AppStore>((set, get) => {
 
     deleteWaterLog(index) {
       mutateActiveTank(tank => ({ ...tank, waterLogs: tank.waterLogs.filter((_, i) => i !== index) }));
+    },
+
+    upsertDosingLog(log) {
+      mutateActiveTank(tank => {
+        const dosingLogs = tank.dosingLogs || [];
+        const exists = dosingLogs.some(item => item.id === log.id);
+        return {
+          ...tank,
+          dosingLogs: exists ? dosingLogs.map(item => (item.id === log.id ? log : item)) : [...dosingLogs, log]
+        };
+      });
+    },
+
+    deleteDosingLog(id) {
+      mutateActiveTank(tank => ({ ...tank, dosingLogs: (tank.dosingLogs || []).filter(item => item.id !== id) }));
     },
 
     upsertLivestock(index, item) {
